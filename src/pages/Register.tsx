@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import api from '../api';
 import { motion } from 'framer-motion';
-import { UserPlus, User, Mail, Lock, CreditCard, ArrowRight } from 'lucide-react';
+import { UserPlus, User, Mail, Lock, CreditCard, ArrowRight, Loader2 } from 'lucide-react';
 import toast, { Toaster } from 'react-hot-toast';
 
 const Register: React.FC = () => {
@@ -10,6 +10,7 @@ const Register: React.FC = () => {
     const [cpf, setCpf] = useState('');
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const [loading, setLoading] = useState(false);
     const navigate = useNavigate();
 
     const validateCPF = (cpf: string) => {
@@ -59,37 +60,18 @@ const Register: React.FC = () => {
 
         const toastId = toast.loading('Criando sua conta...');
         try {
-            // Validate first
-            // Note: In client-side flow, database uniqueness checks (CPF) are harder without Cloud Functions.
-            // We will rely on Firebase Auth email uniqueness for now.
-
-            // 1. Create User in Firebase Auth
-            const { createUserWithEmailAndPassword } = await import("firebase/auth");
-            const { doc, setDoc } = await import("firebase/firestore");
-            const { auth, db } = await import("../firebase-config"); // Lazy load
-
-            const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-            const user = userCredential.user;
-
-            // 2. Create User Profile in Firestore
-            await setDoc(doc(db, "users", user.uid), {
+            await api.post('/auth/register', {
                 name,
                 email,
-                cpf,
-                uid: user.uid,
-                createdAt: new Date().toISOString(),
-                balance: 0, // Initial balance
-                accountNumber: Math.floor(100000 + Math.random() * 900000).toString() // Random account
+                cpf: cpf.replace(/\D/g, ''),
+                password
             });
 
-            toast.success('Conta criada com sucesso! Você já está logado.', { id: toastId });
-            navigate('/dashboard'); // Auto login
+            toast.success('Conta criada com sucesso! Faça login para continuar.', { id: toastId });
+            setTimeout(() => navigate('/login'), 2000);
         } catch (err: any) {
             console.error(err);
-            let msg = 'Erro ao criar conta.';
-            if (err.code === 'auth/email-already-in-use') msg = 'E-mail já está em uso.';
-            if (err.code === 'auth/weak-password') msg = 'Senha muito fraca.';
-            toast.error(msg, { id: toastId });
+            toast.error(err.response?.data?.detail || 'Erro ao criar conta.', { id: toastId });
         }
     };
 

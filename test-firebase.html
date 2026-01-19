@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Firebase Connection Test</title>
+</head>
+<body>
+    <h1>Firebase Diagnostic</h1>
+    <div id="status">Connecting...</div>
+    <div id="output" style="background: #eee; padding: 10px; margin-top: 10px; font-family: monospace;"></div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getFirestore, collection, addDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+        // Configuration directly from your project
+        const firebaseConfig = {
+            apiKey: "AIzaSyDG4ea9cWX6Ph4W_3MdDGhAon0vO_xOgvk",
+            authDomain: "projeto-banco-ef92a.firebaseapp.com",
+            projectId: "projeto-banco-ef92a",
+            storageBucket: "projeto-banco-ef92a.firebasestorage.app",
+            messagingSenderId: "468037832780",
+            appId: "1:468037832780:web:791be192587946494224e9",
+            measurementId: "G-4RV0XN7BBH"
+        };
+
+        const statusDiv = document.getElementById('status');
+        const outputDiv = document.getElementById('output');
+
+        function log(msg) {
+            outputDiv.innerHTML += msg + '<br>';
+            console.log(msg);
+        }
+
+        try {
+            log("Initializing App...");
+            const app = initializeApp(firebaseConfig);
+            const db = getFirestore(app);
+            log("Firestore initialized.");
+
+            log("Attempting write to 'diagnostics'...");
+            addDoc(collection(db, "diagnostics"), {
+                message: "Browser Test Connection",
+                timestamp: new Date().toISOString(),
+                agent: "Gemini"
+            }).then((docRef) => {
+                statusDiv.innerHTML = "✅ SUCCESS";
+                statusDiv.style.color = "green";
+                log("Document written with ID: " + docRef.id);
+            }).catch((e) => {
+                statusDiv.innerHTML = "❌ FAILED";
+                statusDiv.style.color = "red";
+                log("Error: " + e.message);
+            });
+
+        } catch (e) {
+            statusDiv.innerHTML = "❌ CRITICAL ERROR";
+            log("Exception: " + e.message);
+        }
+    </script>
+</body>
+</html>

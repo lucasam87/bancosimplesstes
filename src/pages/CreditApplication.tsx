@@ -1,12 +1,10 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext';
 import api from '../api';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-    ShieldCheck,
     ArrowLeft,
-    Send,
-    AlertCircle,
     CheckCircle,
     XCircle,
     Sparkles,
@@ -17,6 +15,7 @@ import {
 import toast, { Toaster } from 'react-hot-toast';
 
 const CreditApplication: React.FC = () => {
+    const { user } = useAuth();
     const [age, setAge] = useState('');
     const [motherName, setMotherName] = useState('');
     const [salary, setSalary] = useState('');

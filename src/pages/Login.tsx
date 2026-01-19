@@ -3,34 +3,41 @@ import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import api from '../api';
 import { motion } from 'framer-motion';
-import { LogIn, Mail, Lock, ArrowRight, ShieldCheck } from 'lucide-react';
+import { Mail, Lock, ArrowRight, Loader2, ShieldCheck } from 'lucide-react';
 import toast, { Toaster } from 'react-hot-toast';
 
 const Login: React.FC = () => {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const [loading, setLoading] = useState(false);
     const { signIn } = useAuth();
     const navigate = useNavigate();
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        setLoading(true);
         const toastId = toast.loading('Autenticando...');
+
         try {
-            const { signInWithEmailAndPassword } = await import("firebase/auth");
-            const { auth } = await import("../firebase-config");
+            const formData = new FormData();
+            formData.append('username', email);
+            formData.append('password', password);
 
-            const userCredential = await signInWithEmailAndPassword(auth, email, password);
-            const token = await userCredential.user.getIdToken();
+            const res = await api.post('/auth/login', formData);
+            const { access_token } = res.data;
 
-            // Pass the token to AuthContext
-            // Note: AuthContext might need updates to handle this token correctly if it tries to fetch /me
-            signIn(token);
+            // Fetch user info after login
+            const userRes = await api.get('/accounts/me', {
+                headers: { Authorization: `Bearer ${access_token}` }
+            });
 
+            signIn(access_token, userRes.data);
             toast.success('Bem-vindo de volta!', { id: toastId });
             navigate('/dashboard');
         } catch (err: any) {
-            console.error(err);
-            toast.error('E-mail ou senha incorretos', { id: toastId });
+            toast.error(err.response?.data?.detail || 'E-mail ou senha incorretos', { id: toastId });
+        } finally {
+            setLoading(false);
         }
     };
 

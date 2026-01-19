@@ -1,25 +1,30 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext';
 import api from '../api';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
     ArrowLeft,
     Banknote,
     CheckCircle,
-    AlertTriangle,
     Info,
     History,
-    Layers
+    Layers,
+    Calendar,
+    Clock,
+    Percent,
+    ArrowRightCircle,
+    Loader2
 } from 'lucide-react';
 import toast, { Toaster } from 'react-hot-toast';
 
 interface Account {
-    credit_limit: number;
     balance: number;
+    credit_limit: number;
 }
 
 interface Loan {
-    id: number;
+    id: string;
     amount: number;
     installments: number;
     interest_rate: number;
@@ -29,11 +34,12 @@ interface Loan {
     timestamp: string;
 }
 
-const Loan: React.FC = () => {
+const LoanPage: React.FC = () => {
+    const { user } = useAuth();
     const [account, setAccount] = useState<Account | null>(null);
     const [loans, setLoans] = useState<Loan[]>([]);
     const [amount, setAmount] = useState('');
-    const [installments, setInstallments] = useState(1);
+    const [installments, setInstallments] = useState(12);
     const [loading, setLoading] = useState(true);
     const [requesting, setRequesting] = useState(false);
 
@@ -56,18 +62,16 @@ const Loan: React.FC = () => {
         fetchData();
     }, []);
 
-    // Interest Logic based on installments
-    const baseRate = 2.5;
-    const currentRate = baseRate + (0.1 * installments);
-    const totalToPay = (parseFloat(amount) || 0) * (1 + (currentRate * installments / 100));
-    const installmentAmount = totalToPay / installments;
+    // Interest preview logic (mocked to match backend service)
+    const previewInterest = 2.5 + (0.1 * installments);
+    const previewTotal = parseFloat(amount || '0') * (1 + (previewInterest * installments / 100));
+    const previewInstallment = installments > 0 ? previewTotal / installments : 0;
 
     const handleLoanRequest = async (e: React.FormEvent) => {
         e.preventDefault();
         const val = parseFloat(amount);
-
         if (!val || val <= 0) {
-            toast.error('Insira um valor válido');
+            toast.error('Informe um valor válido');
             return;
         }
 
@@ -77,16 +81,16 @@ const Loan: React.FC = () => {
         }
 
         setRequesting(true);
-        const toastId = toast.loading('Processando seu empréstimo...');
+        const toastId = toast.loading('Processando sua solicitação...');
 
         try {
             await api.post('/loans/request', {
                 amount: val,
                 installments: installments
             });
-            toast.success('Empréstimo aprovado e creditado!', { id: toastId });
+
+            toast.success('Empréstimo concedido com sucesso!', { id: toastId });
             setAmount('');
-            setInstallments(1);
             await fetchData();
         } catch (err: any) {
             toast.error(err.response?.data?.detail || 'Erro ao solicitar empréstimo', { id: toastId });
@@ -176,15 +180,15 @@ const Loan: React.FC = () => {
 
                                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
                                     <span style={{ color: 'var(--text-muted)' }}>Taxa Mensal:</span>
-                                    <span style={{ fontWeight: '600', color: 'var(--success)' }}>{currentRate.toFixed(2)}%</span>
+                                    <span style={{ fontWeight: '600', color: 'var(--success)' }}>{previewInterest.toFixed(2)}%</span>
                                 </div>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
                                     <span style={{ color: 'var(--text-muted)' }}>{installments} parcelas de:</span>
-                                    <span style={{ fontWeight: '700', fontSize: '1.1rem' }}>R$ {installmentAmount.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                                    <span style={{ fontWeight: '700', fontSize: '1.1rem' }}>R$ {previewInstallment.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
                                 </div>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '0.75rem', borderTop: '1px solid var(--border)' }}>
                                     <span style={{ fontWeight: 'bold' }}>Total a pagar:</span>
-                                    <span style={{ fontWeight: 'bold', color: 'var(--warning)' }}>R$ {totalToPay.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                                    <span style={{ fontWeight: 'bold', color: 'var(--warning)' }}>R$ {previewTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
                                 </div>
                             </motion.div>
                         )}
@@ -223,7 +227,7 @@ const Loan: React.FC = () => {
                                         <div>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
                                                 <Layers size={14} className="text-primary" />
-                                                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>CONTRATO #{loan.id}</span>
+                                                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>CONTRATO #{loan.id.slice(0, 8)}</span>
                                             </div>
                                             <p style={{ margin: 0, fontWeight: '700', fontSize: '1.2rem' }}>
                                                 R$ {Number(loan.amount).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
@@ -265,9 +269,4 @@ const Loan: React.FC = () => {
     );
 };
 
-// Simple Calendar icon hack since I missed importing it
-const Calendar = ({ size }: { size: number }) => (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
-);
-
-export default Loan;
+export default LoanPage;

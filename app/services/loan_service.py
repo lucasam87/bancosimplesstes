@@ -1,59 +1,71 @@
-from sqlalchemy.orm import Session
-from app.models.all_models import Account, Loan, Transaction, TransactionType
 from fastapi import HTTPException
 from decimal import Decimal
-from app.services import transaction_service
+from app.core.firebase_db import db
+from datetime import datetime
+from google.cloud import firestore
 
-def request_loan(db: Session, account_id: int, amount: Decimal, installments: int):
-    account = db.query(Account).filter(Account.id == account_id).with_for_update().first()
-    if not account:
-        raise HTTPException(status_code=404, detail="Account not found")
-
-    # Business Rule: Loan cannot exceed the credit limit
-    if amount > account.credit_limit:
+@firestore.transactional
+def _request_loan_transaction(transaction, account_ref, amount, installments):
+    snapshot = account_ref.get(transaction=transaction)
+    if not snapshot.exists:
+        raise HTTPException(status_code=404, detail="Account not found.")
+    
+    data = snapshot.to_dict()
+    credit_limit = float(data.get("credit_limit", 0))
+    
+    if float(amount) > credit_limit:
         raise HTTPException(
             status_code=400, 
-            detail=f"O valor solicitado excede seu limite de crédito disponível (R$ {account.credit_limit:.2f})."
+            detail=f"O valor solicitado excede seu limite de crédito disponível (R$ {credit_limit:.2f})."
         )
 
-    # Interest Calculation: 
-    # Let's use a logic where interest increases slightly with installments:
-    # 2.5% + (0.1% * installments)
-    interest_rate = Decimal("2.50") + (Decimal("0.1") * Decimal(str(installments)))
-    
-    # Simple Interest Calculation for total (Principal + Interest)
-    # Total = Principal * (1 + (rate * installments / 100))
-    total_to_pay = amount * (1 + (interest_rate * installments / 100))
+    # Interest logic
+    interest_rate = 2.5 + (0.1 * installments)
+    total_to_pay = float(amount) * (1 + (interest_rate * installments / 100))
     installment_amount = total_to_pay / installments
 
-    # Create the loan record
-    loan = Loan(
-        account_id=account.id,
-        amount=amount,
-        installments=installments,
-        interest_rate=interest_rate,
-        installment_amount=installment_amount,
-        total_to_pay=total_to_pay,
-        status="active"
-    )
-    db.add(loan)
+    # Create loan
+    loan_ref = db.collection("loans").document()
+    loan_data = {
+        "account_id": account_ref.id,
+        "amount": float(amount),
+        "installments": installments,
+        "interest_rate": interest_rate,
+        "installment_amount": installment_amount,
+        "total_to_pay": total_to_pay,
+        "status": "active",
+        "timestamp": datetime.utcnow().isoformat()
+    }
+    transaction.set(loan_ref, loan_data)
 
-    # Add the money to the account balance immediately
-    account.balance += amount
+    # Update balance
+    new_balance = float(data.get("balance", 0)) + float(amount)
+    transaction.update(account_ref, {"balance": new_balance})
 
-    # Record the transaction
-    transaction = Transaction(
-        account_id=account.id,
-        type="deposit",
-        category="Empréstimo",
-        amount=amount,
-        balance_after=account.balance
-    )
-    db.add(transaction)
+    # Record transaction
+    tx_ref = db.collection("transactions").document()
+    tx_data = {
+        "account_id": account_ref.id,
+        "type": "deposit",
+        "category": "Empréstimo",
+        "amount": float(amount),
+        "balance_after": new_balance,
+        "timestamp": datetime.utcnow().isoformat()
+    }
+    transaction.set(tx_ref, tx_data)
+    
+    loan_data["id"] = loan_ref.id
+    return loan_data
 
-    db.commit()
-    db.refresh(loan)
-    return loan
+def request_loan(account_id: str, amount: Decimal, installments: int):
+    account_ref = db.collection("accounts").document(account_id)
+    transaction = db.transaction()
+    return _request_loan_transaction(transaction, account_ref, amount, installments)
 
-def get_loans(db: Session, account_id: int):
-    return db.query(Loan).filter(Loan.account_id == account_id).order_by(Loan.timestamp.desc()).all()
+def get_loans(account_id: str):
+    docs = db.collection("loans") \
+             .where("account_id", "==", account_id) \
+             .order_by("timestamp", direction=firestore.Query.DESCENDING) \
+             .stream()
+    
+    return [ {**doc.to_dict(), "id": doc.id} for doc in docs]

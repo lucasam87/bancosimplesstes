@@ -6,21 +6,31 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
     ArrowUpRight,
     ArrowDownLeft,
-    LogOut,
-    Wallet,
-    History,
+    Plus,
+    Minus,
+    ArrowRightLeft,
     TrendingUp,
-    SendHorizontal,
-    X,
-    LayoutDashboard,
+    CreditCard as CardIcon,
+    LogOut,
+    User,
+    ChevronRight,
+    Loader2,
+    Calendar,
+    Briefcase,
+    ShieldCheck,
     PieChart as PieIcon,
     ArrowUpCircle,
     ArrowDownCircle,
     Sparkles,
-    ShieldCheck,
-    Banknote
+    Banknote,
+    SendHorizontal,
+    X,
+    LayoutDashboard,
+    Wallet,
+    History
 } from 'lucide-react';
 import toast, { Toaster } from 'react-hot-toast';
+// @ts-ignore
 import {
     AreaChart,
     Area,
@@ -39,33 +49,25 @@ interface Account {
     number: string;
     balance: number;
     credit_limit: number;
-    score?: number;
+    score: number;
 }
 
 interface Transaction {
-    id: number;
+    id: string;
     type: string;
     category: string;
     amount: number;
     timestamp: string;
-    balance_after: number;
+    balance_after?: number;
 }
 
-interface Loan {
-    id: number;
-    amount: number;
-    total_to_pay: number;
-    status: string;
-}
-
-const CATEGORIES = ['Alimentação', 'Transporte', 'Lazer', 'Saúde', 'Educação', 'Contas', 'Outros'];
 const COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#64748b'];
+const CATEGORIES = ['Alimentação', 'Transporte', 'Lazer', 'Saúde', 'Educação', 'Outros'];
 
 const Dashboard: React.FC = () => {
-    const { signOut } = useAuth();
+    const { user, signOut } = useAuth();
     const [account, setAccount] = useState<Account | null>(null);
     const [transactions, setTransactions] = useState<Transaction[]>([]);
-    const [loans, setLoans] = useState<Loan[]>([]);
     const [amount, setAmount] = useState('');
     const [category, setCategory] = useState('Outros');
     const [loading, setLoading] = useState(true);
@@ -75,42 +77,12 @@ const Dashboard: React.FC = () => {
 
     const fetchData = async () => {
         try {
-            const { auth, db } = await import("../firebase-config");
-            const { doc, getDoc, collection, getDocs, query, orderBy } = await import("firebase/firestore");
-
-            // Wait for auth to initialize if needed
-            if (!auth.currentUser) return;
-
-            const userDocRef = doc(db, "users", auth.currentUser.uid);
-            const userSnap = await getDoc(userDocRef);
-
-            if (userSnap.exists()) {
-                const data = userSnap.data();
-                setAccount({
-                    number: data.accountNumber,
-                    balance: data.balance || 0,
-                    credit_limit: data.credit_limit || 1000,
-                    score: data.score || 450
-                });
-
-                // Fetch transactions (assuming subcollection 'transactions')
-                // For now, if it doesn't exist, it's empty
-                try {
-                    const transRef = collection(db, "users", auth.currentUser.uid, "transactions");
-                    const q = query(transRef, orderBy("timestamp", "desc"));
-                    const querySnapshot = await getDocs(q);
-                    const transList: Transaction[] = [];
-                    querySnapshot.forEach((doc) => {
-                        transList.push({ id: doc.id, ...doc.data() } as any);
-                    });
-                    setTransactions(transList);
-                } catch (e) {
-                    console.log("No transactions found yet");
-                    setTransactions([]);
-                }
-            }
-            // Mock Loans for now
-            setLoans([]);
+            const [accRes, transRes] = await Promise.all([
+                api.get('/accounts/me'),
+                api.get('/transactions/statement')
+            ]);
+            setAccount(accRes.data);
+            setTransactions(transRes.data);
         } catch (error) {
             console.error(error);
             toast.error('Erro ao carregar dados');
@@ -120,33 +92,39 @@ const Dashboard: React.FC = () => {
     };
 
     useEffect(() => {
-        // Small delay to ensure auth is ready or use onAuthStateChanged
-        const timer = setTimeout(() => fetchData(), 1000);
-        return () => clearTimeout(timer);
+        fetchData();
     }, []);
 
-    const totalDebt = loans.reduce((acc, l) => acc + (l.status === 'active' ? Number(l.total_to_pay) : 0), 0);
+    // Placeholder for totalDebt and netWorth as loans are removed.
+    // In a real scenario, these would come from the API or be calculated from more comprehensive data.
+    const totalDebt = 0; // Assuming no loans for now
     const netWorth = (account?.balance || 0) - totalDebt;
 
-    // Prepare chart data with Net Worth calculation
-    let runningDebt = totalDebt;
+    // Prepare chart data (simplified as balance_after is removed from Transaction interface)
+    // This part would ideally be provided by the backend or calculated with more context.
     const chartData = [...transactions]
-        .map(t => {
-            const point = {
-                time: new Date(t.timestamp).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
-                balance: Number(t.balance_after),
-                netWorth: Number(t.balance_after) - runningDebt
-            };
-            if (t.category === 'Empréstimo' && t.type === 'deposit') {
-                runningDebt -= Number(t.amount);
+        .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
+        .reduce((acc, t) => {
+            const lastBalance = acc.length > 0 ? acc[acc.length - 1].balance : 0;
+            let currentBalance = lastBalance;
+            if (t.type === 'deposit' || t.type === 'transfer_in') {
+                currentBalance += Number(t.amount);
+            } else if (t.type === 'withdraw' || t.type === 'transfer_out') {
+                currentBalance -= Number(t.amount);
             }
-            return point;
-        })
-        .reverse();
+
+            acc.push({
+                time: new Date(t.timestamp).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
+                balance: currentBalance,
+                netWorth: currentBalance - totalDebt // Simplified netWorth
+            });
+            return acc;
+        }, [] as { time: string, balance: number, netWorth: number }[]);
 
     if (chartData.length === 0 && account) {
         chartData.push({ time: 'Início', balance: 0, netWorth: 0 }, { time: 'Hoje', balance: Number(account.balance), netWorth: netWorth });
     }
+
 
     // Category Spending Data
     const categoryData = transactions
@@ -175,33 +153,14 @@ const Dashboard: React.FC = () => {
             toast.error('Insira um valor válido');
             return;
         }
-        if (type === 'withdraw' && (account?.balance || 0) < val) {
-            toast.error('Saldo insuficiente');
-            return;
-        }
 
         const toastId = toast.loading('Processando...');
 
         try {
-            const { auth, db } = await import("../firebase-config");
-            const { doc, updateDoc, addDoc, collection } = await import("firebase/firestore");
-            if (!auth.currentUser) return;
-
-            const userRef = doc(db, "users", auth.currentUser.uid);
-            const newBalance = type === 'deposit'
-                ? (account?.balance || 0) + val
-                : (account?.balance || 0) - val;
-
-            // Update Balance
-            await updateDoc(userRef, { balance: newBalance });
-
-            // Add Transaction
-            await addDoc(collection(db, "users", auth.currentUser.uid, "transactions"), {
-                type,
-                category: type === 'deposit' ? 'Depósito' : category,
+            await api.post(`/transactions/${type}`, {
                 amount: val,
-                timestamp: new Date().toISOString(),
-                balance_after: newBalance
+                category: type === 'deposit' ? 'Depósito' : category,
+                type: type
             });
 
             setAmount('');
@@ -210,42 +169,23 @@ const Dashboard: React.FC = () => {
             toast.success(type === 'deposit' ? 'Depósito realizado!' : 'Saque realizado!', { id: toastId });
         } catch (err: any) {
             console.error(err);
-            toast.error('Erro na operação', { id: toastId });
+            toast.error(err.response?.data?.detail || 'Erro na operação', { id: toastId });
         }
     };
 
     const handleTransfer = async () => {
-        // Mock transfer for now (just deduct from self)
         const val = parseFloat(transferAmount);
         if (!val || val <= 0 || !destAccount) {
             toast.error('Preencha os dados corretamente');
             return;
         }
-        if ((account?.balance || 0) < val) {
-            toast.error('Saldo insuficiente');
-            return;
-        }
 
         const toastId = toast.loading('Processando transferência...');
         try {
-            const { auth, db } = await import("../firebase-config");
-            const { doc, updateDoc, addDoc, collection } = await import("firebase/firestore");
-            if (!auth.currentUser) return;
-
-            const userRef = doc(db, "users", auth.currentUser.uid);
-            const newBalance = (account?.balance || 0) - val;
-
-            // Update Balance
-            await updateDoc(userRef, { balance: newBalance });
-
-            // Add Transaction
-            await addDoc(collection(db, "users", auth.currentUser.uid, "transactions"), {
-                type: 'transfer_out',
-                category: 'Transferência',
+            await api.post('/transactions/transfer', {
+                destination_account: destAccount,
                 amount: val,
-                timestamp: new Date().toISOString(),
-                balance_after: newBalance,
-                destination: destAccount
+                category: 'Transferência'
             });
 
             setTransferAmount('');
@@ -254,7 +194,7 @@ const Dashboard: React.FC = () => {
             await fetchData();
             toast.success('Transferência realizada com sucesso!', { id: toastId });
         } catch (err: any) {
-            toast.error('Erro na transferência', { id: toastId });
+            toast.error(err.response?.data?.detail || 'Erro na transferência', { id: toastId });
         }
     };
 
@@ -441,7 +381,7 @@ const Dashboard: React.FC = () => {
                                 </defs>
                                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.05)" />
                                 <XAxis dataKey="time" stroke="var(--text-muted)" fontSize={12} />
-                                <YAxis stroke="var(--text-muted)" fontSize={12} tickFormatter={(v) => `R$ ${v}`} />
+                                <YAxis stroke="var(--text-muted)" fontSize={12} tickFormatter={(v: number) => `R$ ${v}`} />
                                 <Tooltip
                                     contentStyle={{ background: '#1e293b', border: '1px solid var(--border)', borderRadius: '0.75rem' }}
                                     formatter={(v: any) => [`R$ ${Number(v).toLocaleString('pt-BR')}`]}
@@ -532,7 +472,7 @@ const Dashboard: React.FC = () => {
                                 outline: 'none'
                             }}
                         >
-                            {CATEGORIES.map(cat => <option key={cat} value={cat} style={{ background: '#111' }}>{cat}</option>)}
+                            {CATEGORIES.map((cat: string) => <option key={cat} value={cat} style={{ background: '#111' }}>{cat}</option>)}
                         </select>
                     </div>
 
